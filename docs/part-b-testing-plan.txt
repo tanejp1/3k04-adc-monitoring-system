@@ -1,0 +1,21 @@
+PART B MONITORING SYSTEM — TESTING PLAN AND RESULTS
+
+Version tested: local working changes based on Part B main commit 29ddd679708bc060a3c57c007be36f50e0ab2e46; 29 November 2026. The results apply to the alarm recovery change and test suite in this branch. Run: python3.12 -m unittest discover -s tests -v
+
+Criterion: Aim for branch coverage of selected safety-critical gateway, health, inventory and access decisions. Exercise both accept/reject or fresh/stale outcomes. Actual branch coverage has not been measured; these cases do not establish complete coverage.
+
+Integration within Part B: Bottom-up along the USES relation: verify storage and individual access, health, alarm and inventory modules using drivers, then integrate the real modules with the gateway. The test driver supplies ADC messages; a transport stub supplies confirmation or silence. These automated cases combine several real modules, so describe them as component/integration tests rather than claiming all are isolated unit tests. At least six traced unit tests still need to be run and recorded for the submission.
+
+ID | Input / expected result | Trace | Observed result | Pass/fail
+T-MON-01 | Valid Critical alarm from A; accepted and shown Active | SR-MON-02 | accepted=true, applied=true; alarm Active, Critical | PASS
+T-MON-02 | Alarm severity Emergency; rejected, no alarm or freshness update | SR-MON-01, SR-MON-02 | Bad severity; zero alarms; last valid time unchanged at 100 | PASS
+T-MON-03 | Last valid update at 100, T_COM=15; status at 114 and 115 | SR-MON-01 | Connected at 114; Communication Lost and inventory stale at 115 | PASS
+T-MON-04 | Inventory sequence 10 insulin 4, followed by sequence 9 insulin 8; retain 4 | SR-MON-03 | second event applied=false; insulin=4 | PASS
+T-MON-05 | nurse_a limited to A requests populated B history; no protected records | SR-MON-04 | status=denied, rows=[] | PASS
+T-MON-06 | Timely matching confirmed reply; report and record Confirmed | SR-MON-05 | Confirmed; outbound history outcome Confirmed | PASS
+T-MON-07 | No outbound reply within three seconds; report Uncertain | SR-MON-05 | Uncertain after configured three-second timeout | PASS
+T-MON-08 | Inject alarm processing error; retry same event; eventually apply once | SR-MON-05 | injected OSError; retry accepted, duplicate=false, applied=true; one active alarm | PASS
+T-MON-09 | Inject failure after alarm write; history, health and alarm roll back | SR-MON-05 | no event, alarm or health update persisted; retry applied | PASS
+T-MON-10 | Resend a successfully processed event ID; no second application | SR-MON-02 | duplicate=true; alarm handler not called again; one history entry | PASS
+
+Limitations: No C++ ADC or actual network transport was involved. Fault injection simulates a processing exception, not every possible hardware or power failure. No measured branch-coverage percentage or cross-system result is claimed. Confirm proposed SR IDs against the final team report and rerun on the integrated repository before submitting. The live cross-boundary scenario and its observed result remain outstanding.
