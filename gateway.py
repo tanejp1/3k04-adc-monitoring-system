@@ -124,34 +124,36 @@ class Gateway:
         if problem != "":                            # invalid: not saved, does NOT refresh freshness
             return {"accepted": False, "error": problem}
 
-        # Save the event. save_event returns False if this event_id was already stored.
-        is_new = self._store.save_event(msg["event_id"], msg["cabinet_id"], msg["type"],
-                                        msg["occurred_at"], now, msg["payload"])
-        if not is_new:                               # a replayed message is not a new update
-            return {"accepted": True, "duplicate": True}
+        # History, health and domain state must commit as one operation.
+        with self._store.transaction():
+            # Save the event. save_event returns False if this event_id was already stored.
+            is_new = self._store.save_event(msg["event_id"], msg["cabinet_id"], msg["type"],
+                                            msg["occurred_at"], now, msg["payload"])
+            if not is_new:                               # a replayed message is not a new update
+                return {"accepted": True, "duplicate": True}
 
-        cabinet = msg["cabinet_id"]
-        payload = msg["payload"]
+            cabinet = msg["cabinet_id"]
+            payload = msg["payload"]
 
-        # Every valid message refreshes the cabinet's last-valid-update time (FR-COM-02)
-        health_value = None
-        if msg["type"] == "health":
-            health_value = payload["health"]         # "healthy" or "issue"
-        self._health.record_valid_update(cabinet, now, health_value)
+            # Every valid message refreshes the cabinet's last-valid-update time (FR-COM-02)
+            health_value = None
+            if msg["type"] == "health":
+                health_value = payload["health"]         # "healthy" or "issue"
+            self._health.record_valid_update(cabinet, now, health_value)
 
-        # Route to the right rule module
-        domain_result = True
-        if msg["type"] == "alarm":
-            cleared = (payload["state"] == "cleared")
-            domain_result = self._alarms.apply_alarm(
-                cabinet, payload["alarm_id"], payload["severity"],
-                msg["occurred_at"], now, sequence=msg["sequence"], cleared=cleared)
-        if msg["type"] == "inventory":
-            domain_result = self._inventory.update_inventory(
-                cabinet, payload["quantities"], msg["occurred_at"], now,
-                sequence=msg["sequence"])
-        # domain_result False means Priyal's rules ignored it (old duplicate, or clear with no alarm)
-        return {"accepted": True, "duplicate": False, "applied": domain_result}
+            # Route to the right rule module
+            domain_result = True
+            if msg["type"] == "alarm":
+                cleared = (payload["state"] == "cleared")
+                domain_result = self._alarms.apply_alarm(
+                    cabinet, payload["alarm_id"], payload["severity"],
+                    msg["occurred_at"], now, sequence=msg["sequence"], cleared=cleared)
+            if msg["type"] == "inventory":
+                domain_result = self._inventory.update_inventory(
+                    cabinet, payload["quantities"], msg["occurred_at"], now,
+                    sequence=msg["sequence"])
+            # domain_result False means Priyal's rules ignored it (old duplicate, or clear with no alarm)
+            return {"accepted": True, "duplicate": False, "applied": domain_result}
 
     # ---------------- history (FR-HIS-01 to 03) ----------------
 
